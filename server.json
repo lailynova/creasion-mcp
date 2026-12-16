@@ -3,6 +3,10 @@
   "name": "io.github.lailynova/creasion-mcp",
   "version": "1.0.0",
   "description": "Hosted MCP server for Creasion — publish and schedule posts across TikTok, Instagram, LinkedIn, YouTube, X, Threads, Facebook, and Pinterest.",
+  "repository": {
+    "url": "https://github.com/lailynova/creasion-mcp",
+    "source": "github"
+  },
   "remotes": [
     {
       "type": "streamable-http",
