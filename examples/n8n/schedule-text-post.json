@@ -1,0 +1,130 @@
+{
+  "name": "Creasion - Schedule Multi-Platform Text Post (LinkedIn, Threads, X)",
+  "nodes": [
+    {
+      "parameters": {},
+      "id": "b1b2c3d4-0002-4000-8000-000000000001",
+      "name": "Manual Trigger",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [220, 300]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "cfg-1",
+              "name": "creasion_api_key",
+              "value": "YOUR_CREASION_API_KEY",
+              "type": "string"
+            },
+            {
+              "id": "cfg-2",
+              "name": "content",
+              "value": "Shipping our new automation pipeline today. One API call, zero OAuth headaches.",
+              "type": "string"
+            },
+            {
+              "id": "cfg-3",
+              "name": "scheduled_at",
+              "value": "2026-12-20T09:00:00Z",
+              "type": "string"
+            },
+            {
+              "id": "cfg-4",
+              "name": "accounts",
+              "value": "[\"linkedin:person:YOUR_LINKEDIN_ID\", \"threads:YOUR_THREADS_ID\"]",
+              "type": "array"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "b1b2c3d4-0002-4000-8000-000000000002",
+      "name": "Config (Edit Here)",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [440, 300]
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "https://creasionapp.com/v1/accounts",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "=Bearer {{ $json.creasion_api_key }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "b1b2c3d4-0002-4000-8000-000000000003",
+      "name": "List Connected Accounts",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [680, 180]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://creasionapp.com/v1/posts",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "=Bearer {{ $json.creasion_api_key }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"accounts\": {{ JSON.stringify($json.accounts) }},\n  \"content\": {{ JSON.stringify($json.content) }},\n  \"scheduled_at\": \"{{ $json.scheduled_at }}\"\n}",
+        "options": {}
+      },
+      "id": "b1b2c3d4-0002-4000-8000-000000000004",
+      "name": "Schedule Post (Creasion)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [680, 380]
+    }
+  ],
+  "connections": {
+    "Manual Trigger": {
+      "main": [
+        [
+          {
+            "node": "Config (Edit Here)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Config (Edit Here)": {
+      "main": [
+        [
+          {
+            "node": "List Connected Accounts",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Schedule Post (Creasion)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "tags": []
+}

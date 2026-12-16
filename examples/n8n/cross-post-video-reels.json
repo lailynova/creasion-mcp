@@ -1,0 +1,193 @@
+{
+  "name": "Creasion - Cross-Post Video to TikTok, Instagram Reels & YouTube",
+  "nodes": [
+    {
+      "parameters": {},
+      "id": "a1b2c3d4-0001-4000-8000-000000000001",
+      "name": "Manual Trigger",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [220, 300]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "cfg-1",
+              "name": "creasion_api_key",
+              "value": "YOUR_CREASION_API_KEY",
+              "type": "string"
+            },
+            {
+              "id": "cfg-2",
+              "name": "video_url",
+              "value": "https://cdn.example.com/demo-clip.mp4",
+              "type": "string"
+            },
+            {
+              "id": "cfg-3",
+              "name": "caption",
+              "value": "Automated cross-posting from n8n via Creasion #automation",
+              "type": "string"
+            },
+            {
+              "id": "cfg-4",
+              "name": "accounts",
+              "value": "[\"tiktok:YOUR_TIKTOK_ID\", \"instagram:YOUR_IG_ID\", \"youtube:YOUR_YT_CHANNEL_ID\"]",
+              "type": "array"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "a1b2c3d4-0001-4000-8000-000000000002",
+      "name": "Config (Edit Here)",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [440, 300]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://creasionapp.com/v1/media",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "=Bearer {{ $json.creasion_api_key }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"url\": \"{{ $json.video_url }}\"\n}",
+        "options": {}
+      },
+      "id": "a1b2c3d4-0001-4000-8000-000000000003",
+      "name": "Register Media (Creasion)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [680, 300]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://creasionapp.com/v1/posts",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "=Bearer {{ $('Config (Edit Here)').item.json.creasion_api_key }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"accounts\": {{ JSON.stringify($('Config (Edit Here)').item.json.accounts) }},\n  \"content\": {{ JSON.stringify($('Config (Edit Here)').item.json.caption) }},\n  \"media\": [\"{{ $json.media }}\"]\n}",
+        "options": {}
+      },
+      "id": "a1b2c3d4-0001-4000-8000-000000000004",
+      "name": "Publish Post (Creasion)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [920, 300]
+    },
+    {
+      "parameters": {
+        "amount": 10,
+        "unit": "seconds"
+      },
+      "id": "a1b2c3d4-0001-4000-8000-000000000005",
+      "name": "Wait 10s",
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "position": [1140, 300]
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "=https://creasionapp.com/v1/posts/{{ $('Publish Post (Creasion)').item.json.id }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "=Bearer {{ $('Config (Edit Here)').item.json.creasion_api_key }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "a1b2c3d4-0001-4000-8000-000000000006",
+      "name": "Check Post Status",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1360, 300]
+    }
+  ],
+  "connections": {
+    "Manual Trigger": {
+      "main": [
+        [
+          {
+            "node": "Config (Edit Here)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Config (Edit Here)": {
+      "main": [
+        [
+          {
+            "node": "Register Media (Creasion)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Register Media (Creasion)": {
+      "main": [
+        [
+          {
+            "node": "Publish Post (Creasion)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Publish Post (Creasion)": {
+      "main": [
+        [
+          {
+            "node": "Wait 10s",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Wait 10s": {
+      "main": [
+        [
+          {
+            "node": "Check Post Status",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "tags": []
+}
