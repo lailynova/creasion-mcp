@@ -1,0 +1,14 @@
+# Smithery configuration for Creasion Hosted MCP Server
+startCommand:
+  type: "http"
+configSchema:
+  type: "object"
+  required:
+    - "apiKey"
+  properties:
+    apiKey:
+      type: "string"
+      title: "Creasion API Key"
+      description: "Bearer API key created in your Creasion dashboard (https://creasionapp.com/dashboard)."
+exampleConfig:
+  apiKey: "sk_live_your_creasion_api_key"

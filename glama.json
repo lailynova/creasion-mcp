@@ -1,0 +1,34 @@
+{
+  "$schema": "https://glama.ai/mcp/schemas/server.json",
+  "maintainers": [
+    "lailynova"
+  ],
+  "name": "creasion",
+  "description": "Hosted Streamable HTTP MCP server for publishing and scheduling posts across 8 social platforms (TikTok, Instagram, LinkedIn, YouTube, X, Threads, Facebook, Pinterest).",
+  "type": "mcp_server",
+  "status": "active",
+  "transport": [
+    "http"
+  ],
+  "keywords": [
+    "mcp-server",
+    "social-media",
+    "publishing",
+    "scheduling",
+    "tiktok",
+    "instagram",
+    "linkedin",
+    "youtube",
+    "x",
+    "threads",
+    "facebook",
+    "pinterest"
+  ],
+  "tools": [
+    "list_accounts",
+    "list_posts",
+    "publish_post",
+    "schedule_post",
+    "get_post_status"
+  ]
+}
