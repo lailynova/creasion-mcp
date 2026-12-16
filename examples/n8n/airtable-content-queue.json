@@ -1,0 +1,680 @@
+{
+  "name": "Creasion - Automated Airtable Content Queue Publisher",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "hours"
+            }
+          ]
+        }
+      },
+      "name": "Every Hour",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [2224, 480],
+      "id": "d5c8e09a-8b32-4e84-8300-c4b41d2f3a33"
+    },
+    {
+      "parameters": {
+        "url": "https://creasionapp.com/v1/accounts",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {}
+      },
+      "name": "Get Creasion Accounts",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [2448, 480],
+      "id": "571122be-a6cd-458e-86b6-aabf7241b474",
+      "credentials": {
+        "httpHeaderAuth": {
+          "name": "Creasion API"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "search",
+        "base": {
+          "__rl": true,
+          "value": "YOUR_AIRTABLE_BASE_ID",
+          "mode": "id"
+        },
+        "table": {
+          "__rl": true,
+          "value": "YOUR_AIRTABLE_TABLE_ID",
+          "mode": "id"
+        },
+        "filterByFormula": "AND({Status} = 'Ready', NOT({Post Time} = BLANK()), IS_BEFORE({Post Time}, NOW()))",
+        "options": {}
+      },
+      "name": "Find Ready Content",
+      "type": "n8n-nodes-base.airtable",
+      "typeVersion": 2.1,
+      "position": [2672, 480],
+      "id": "58ef0895-d99b-46b1-8fad-f154f08ba015",
+      "credentials": {
+        "airtableTokenApi": {
+          "name": "Airtable Personal Access Token"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "options": {}
+      },
+      "name": "Loop Over Records",
+      "type": "n8n-nodes-base.splitInBatches",
+      "typeVersion": 3,
+      "position": [2880, 480],
+      "id": "b3c05e37-5ba9-4dff-b889-c75b74081815"
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "const rec = $json;\nconst allAccounts = $('Get Creasion Accounts').first().json.accounts || [];\nconst PLATFORM_KEY = {\n  linkedin: 'linkedin',\n  instagram: 'instagram',\n  tiktok: 'tiktok',\n  facebook: 'facebook',\n  x: 'x',\n  twitter: 'x',\n  xtwitter: 'x',\n  youtube: 'youtube',\n  threads: 'threads',\n  pinterest: 'pinterest',\n};\nconst platforms = rec.Platforms || [];\nconst attachments = rec.Media || [];\nconst content = (rec.Content || '').trim();\nconst errors = [];\nconst accounts = [];\n\n// Accounts already published for this record in an earlier attempt (remembered in the Error field)\nconst prevErr = String(rec.Error || '');\nconst m = prevErr.match(/Already published:\\s*(.+?)\\s*$/);\nconst already = m ? m[1].replace(/\\.$/, '').split(',').map(s => s.trim()).filter(Boolean) : [];\n\nif (!platforms.length) errors.push('No platforms selected.');\nif (!content && !attachments.length) errors.push('Record has no Content and no Media.');\n\nconst hasVideo = attachments.some(a => (a.type || '').startsWith('video/'));\nconst hasImage = attachments.some(a => (a.type || '').startsWith('image/'));\n\nfor (const p of platforms) {\n  const key = PLATFORM_KEY[String(p).toLowerCase().replace(/[^a-z0-9]/g, '')];\n  if (!key) { errors.push(`${p} is not supported by Creasion.`); continue; }\n  const matches = allAccounts.filter(a => a.platform === key);\n  if (!matches.length) { errors.push(`No connected Creasion account for ${p}.`); continue; }\n  const healthy = matches.filter(a => a.health === 'ok');\n  if (!healthy.length) { errors.push(`The Creasion ${p} connection needs to be reconnected (health: ${matches[0].health}).`); continue; }\n  accounts.push(...healthy.map(a => a.account));\n\n  if (key === 'tiktok' && !hasVideo) errors.push('TikTok requires a video in Media.');\n  if (key === 'youtube' && !hasVideo) errors.push('YouTube requires a video in Media.');\n  if (key === 'instagram' && !hasVideo && !hasImage) errors.push('Instagram requires an image or video in Media.');\n  if (key === 'pinterest' && !hasVideo && !hasImage) errors.push('Pinterest requires an image or video in Media.');\n  if (key === 'linkedin' && attachments.length > 1) errors.push('LinkedIn accepts only one media item per post.');\n  if (key === 'threads' && attachments.length > 1) errors.push('Threads accepts only one media item per post.');\n  if (key === 'facebook' && attachments.length > 1) errors.push('Facebook accepts only one media item per post.');\n}\n\nconst selected = [...new Set(accounts)];\nconst toPublish = selected.filter(a => !already.includes(a));\nconst skipped = selected.filter(a => already.includes(a));\nif (!errors.length && !toPublish.length) {\n  errors.push('Nothing left to publish: every selected account was already published for this record.');\n}\n\nreturn { json: {\n  recordId: rec.id,\n  content,\n  platforms,\n  accounts: toPublish,\n  alreadyPublished: skipped,\n  mediaUrls: attachments.map(a => a.url),\n  attempt: 0,\n  error: errors.join(' ')\n} };"
+      },
+      "name": "Resolve Accounts",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [3104, 480],
+      "id": "11ef2c75-6f36-43f5-8765-c02f224b8ddd"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 1
+          },
+          "conditions": [
+            {
+              "id": "c1",
+              "leftValue": "={{ $json.error }}",
+              "rightValue": "",
+              "operator": {
+                "type": "string",
+                "operation": "empty",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "name": "Input Valid?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [3328, 480],
+      "id": "c9426d9f-371c-4ac0-bfbb-1b99baf488dd"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 1
+          },
+          "conditions": [
+            {
+              "id": "m1",
+              "leftValue": "={{ $json.mediaUrls.length }}",
+              "rightValue": 0,
+              "operator": {
+                "type": "number",
+                "operation": "gt"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "name": "Has Media?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [3568, 480],
+      "id": "35d8fd30-e87d-4748-9aa2-d5ce9359f69d"
+    },
+    {
+      "parameters": {
+        "jsCode": "const ctx = $input.first().json;\nreturn ctx.mediaUrls.map(url => ({ json: { mediaUrl: url } }));"
+      },
+      "name": "Split Media",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [3792, 320],
+      "id": "df182f82-eb88-4a56-ae4c-6f8d4f092c4c"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://creasionapp.com/v1/media",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ url: $json.mediaUrl }) }}",
+        "options": {
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true
+            }
+          }
+        }
+      },
+      "name": "Register Media",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [4000, 320],
+      "id": "365e282b-ff7e-4736-ae1f-934f7add5220",
+      "credentials": {
+        "httpHeaderAuth": {
+          "name": "Creasion API"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const ctx = $('Resolve Accounts').first().json;\nconst ids = [];\nconst errs = [];\n\nif (ctx.mediaUrls.length) {\n  $input.all().forEach((it, i) => {\n    const r = it.json;\n    if (r.statusCode >= 200 && r.statusCode < 300 && r.body && r.body.media) {\n      ids.push(r.body.media);\n    } else {\n      errs.push(`Media ${i + 1}: ` + ((r.body && r.body.error && r.body.error.message) || `HTTP ${r.statusCode}`));\n    }\n  });\n}\n\nconst postBody = { accounts: ctx.accounts, content: ctx.content };\nif (ids.length) postBody.media = ids;\n\nreturn [{ json: { ...ctx, mediaIds: ids, postBody, error: errs.length ? 'Media upload failed. ' + errs.join(' ') : '' } }];"
+      },
+      "name": "Collect Media IDs",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [4224, 480],
+      "id": "cf38a13f-eeea-441a-beea-c172f6348954"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 1
+          },
+          "conditions": [
+            {
+              "id": "c1",
+              "leftValue": "={{ $json.error }}",
+              "rightValue": "",
+              "operator": {
+                "type": "string",
+                "operation": "empty",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "name": "Media OK?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [4448, 480],
+      "id": "6a71e8e7-d84b-4294-ab58-44919d797a9d"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://creasionapp.com/v1/posts",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.postBody) }}",
+        "options": {
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true
+            }
+          }
+        }
+      },
+      "name": "Create Post",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [2224, 960],
+      "id": "9817913c-bf97-440d-9d3e-21ee035417de",
+      "credentials": {
+        "httpHeaderAuth": {
+          "name": "Creasion API"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "const ctx = $('Collect Media IDs').first().json;\nconst r = $json;\n\nif (r.statusCode === 202 && r.body && r.body.id) {\n  return { json: { ...ctx, postId: r.body.id, attempt: 0, xCost: r.body.x_cost || null, error: '' } };\n}\nconst e = (r.body && r.body.error) || {};\nreturn { json: { ...ctx, error: `Creasion rejected the post (HTTP ${r.statusCode}${e.code ? ', ' + e.code : ''}): ${e.message || 'no message returned'}` } };"
+      },
+      "name": "Parse Create Response",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [2448, 960],
+      "id": "7ecfb3c9-267d-482c-b780-1d84967e281d"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 1
+          },
+          "conditions": [
+            {
+              "id": "c1",
+              "leftValue": "={{ $json.error }}",
+              "rightValue": "",
+              "operator": {
+                "type": "string",
+                "operation": "empty",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "name": "Post Accepted?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [2672, 960],
+      "id": "557e9527-6ee2-4073-aec3-44a7e3ec10b7"
+    },
+    {
+      "parameters": {
+        "amount": 30
+      },
+      "name": "Wait Before Check",
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "position": [2992, 960],
+      "id": "78177a04-18d8-46e3-9309-4212661ead2e"
+    },
+    {
+      "parameters": {
+        "url": "={{ 'https://creasionapp.com/v1/posts/' + $json.postId }}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true
+            }
+          }
+        }
+      },
+      "name": "Get Post Status",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [3200, 960],
+      "id": "0486c961-5387-4ccf-9fcd-f45e2b75d35f",
+      "credentials": {
+        "httpHeaderAuth": {
+          "name": "Creasion API"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "const prev = $('Wait Before Check').first().json;\nconst r = $json;\nconst MAX_ATTEMPTS = 20;\nconst attempt = (prev.attempt || 0) + 1;\nconst base = { ...prev, attempt };\n\nif (r.statusCode !== 200) {\n  const transient = r.statusCode === 429 || r.statusCode >= 500;\n  if (transient && attempt < MAX_ATTEMPTS) return { json: { ...base, outcome: 'pending' } };\n  const msg = (r.body && r.body.error && r.body.error.message) || 'unknown error';\n  return { json: { ...base, outcome: 'failed', error: `Could not read status of Creasion post ${prev.postId} (HTTP ${r.statusCode}): ${msg}` } };\n}\n\nconst status = r.body.status;\nconst results = r.body.results || [];\n\nif (status === 'published') {\n  return { json: { ...base, outcome: 'published', error: '', urls: results.map(x => x.url).filter(Boolean) } };\n}\n\nif (status === 'failed' || status === 'partial') {\n  const str = v => (v == null ? '' : typeof v === 'string' ? v : JSON.stringify(v));\n  const describe = x => {\n    const msg = x.message || (x.error && x.error.message) || str(x.error);\n    const code = x.code || (x.error && x.error.code);\n    const retry = x.retryable !== undefined ? ' (retryable: ' + x.retryable + ')' : '';\n    return `${x.account}${code ? ' [' + code + ']' : ''}${msg ? ' - ' + msg : ''}${retry}`;\n  };\n  const failed = results.filter(x => x.status === 'failed');\n  const ok = results.filter(x => x.status === 'published');\n  let msg = `${status === 'partial' ? 'Partial failure' : 'Publishing failed'} (Creasion post ${prev.postId}). `;\n  if (failed.length) msg += 'Failed: ' + failed.map(describe).join('; ') + '. ';\n  else if (r.body.error && r.body.error.message) msg += r.body.error.message + ' ';\n  const donePrev = prev.alreadyPublished || [];\n  const doneAll = [...new Set([...donePrev, ...ok.map(x => x.account)])];\n  if (doneAll.length) msg += 'Already published: ' + doneAll.join(', ') + '.';\n  return { json: { ...base, outcome: 'failed', error: msg.trim() } };\n}\n\nif (attempt >= MAX_ATTEMPTS) {\n  return { json: { ...base, outcome: 'failed', error: `Timed out waiting for Creasion post ${prev.postId} (last status: ${status}). Check it in Creasion before re-queuing.` } };\n}\nreturn { json: { ...base, outcome: 'pending' } };"
+      },
+      "name": "Evaluate Status",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [3424, 960],
+      "id": "449b5a9a-6b64-4db5-8a2d-3a1d89f9ba6d"
+    },
+    {
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 1
+                },
+                "conditions": [
+                  {
+                    "id": "pending",
+                    "leftValue": "={{ $json.outcome }}",
+                    "rightValue": "pending",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "pending"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 1
+                },
+                "conditions": [
+                  {
+                    "id": "published",
+                    "leftValue": "={{ $json.outcome }}",
+                    "rightValue": "published",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "published"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 1
+                },
+                "conditions": [
+                  {
+                    "id": "failed",
+                    "leftValue": "={{ $json.outcome }}",
+                    "rightValue": "failed",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "failed"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "name": "Route Outcome",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.2,
+      "position": [3648, 960],
+      "id": "90b034bb-f78b-4562-a1c4-75f7175702a2"
+    },
+    {
+      "parameters": {
+        "operation": "update",
+        "base": {
+          "__rl": true,
+          "value": "YOUR_AIRTABLE_BASE_ID",
+          "mode": "id"
+        },
+        "table": {
+          "__rl": true,
+          "value": "YOUR_AIRTABLE_TABLE_ID",
+          "mode": "id"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "id": "={{ $json.recordId }}",
+            "Status": "Published",
+            "Published At": "={{ $now.toISO() }}"
+          },
+          "matchingColumns": ["id"],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "name": "Mark Published",
+      "type": "n8n-nodes-base.airtable",
+      "typeVersion": 2.1,
+      "position": [3968, 880],
+      "id": "6653bbbb-3c71-4652-8e0f-08ee041f6313",
+      "credentials": {
+        "airtableTokenApi": {
+          "name": "Airtable Personal Access Token"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "update",
+        "base": {
+          "__rl": true,
+          "value": "YOUR_AIRTABLE_BASE_ID",
+          "mode": "id"
+        },
+        "table": {
+          "__rl": true,
+          "value": "YOUR_AIRTABLE_TABLE_ID",
+          "mode": "id"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "id": "={{ $json.recordId }}",
+            "Status": "Failed",
+            "Error": "={{ $json.error + (($json.alreadyPublished || []).length && !String($json.error).includes('Already published:') ? ' Already published: ' + $json.alreadyPublished.join(', ') + '.' : '') }}"
+          },
+          "matchingColumns": ["id"],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "name": "Mark Failed",
+      "type": "n8n-nodes-base.airtable",
+      "typeVersion": 2.1,
+      "position": [3968, 1088],
+      "id": "7f2bdb34-305a-4c89-ab23-b8f41dd8546c",
+      "credentials": {
+        "airtableTokenApi": {
+          "name": "Airtable Personal Access Token"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "content": "# Creasion Content Queue Publisher\n**Airtable content queue → Creasion API → social media.** Records with status *Ready* whose Post Time has passed are published automatically, and the result (Published / Failed) is written back to Airtable.\n\nFlow: ① Fetch scheduled content → ② Validate accounts and platform rules → ③ Upload media → ④ Send post → ⑤ Monitor status → ⑥ Write result to Airtable.",
+        "height": 170,
+        "width": 2450,
+        "color": 7
+      },
+      "id": "eead7ce4-7674-45e3-8852-8c0c68f07ee9",
+      "name": "Header",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [2160, 0]
+    },
+    {
+      "parameters": {
+        "content": "## ① Fetch scheduled content\nEvery hour: load the Creasion accounts, find Airtable records (Status = Ready, Post Time already passed), then process them one by one.\n**Set up:** Creasion API Header Auth credential (`Authorization: Bearer YOUR_API_KEY`), Airtable credential, and Base/Table.",
+        "height": 480,
+        "width": 860,
+        "color": 5
+      },
+      "id": "5f71a5bb-0775-4f00-ac05-565f2e6458b3",
+      "name": "Section 1 Fetch Content",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [2160, 208]
+    },
+    {
+      "parameters": {
+        "content": "## ② Validate\nMatches each platform to a healthy Creasion account and checks platform rules. If anything is wrong, the record is marked Failed right away.",
+        "height": 480,
+        "width": 440,
+        "color": 3
+      },
+      "id": "2f7ba7a6-ea89-4f20-83ac-05cf21ecf58a",
+      "name": "Section 2 Validate",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [3040, 208]
+    },
+    {
+      "parameters": {
+        "content": "## ③ Upload media\nEvery file in the Media column is registered with Creasion. With no media, this step is skipped (e.g. text-only Threads posts).",
+        "height": 480,
+        "width": 1120,
+        "color": 6
+      },
+      "id": "9e51321e-dbc7-49a9-bc21-768342f996cc",
+      "name": "Section 3 Upload Media",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [3504, 208]
+    },
+    {
+      "parameters": {
+        "content": "## ④ Send post\nSends the caption, account list and media to Creasion. Creasion replies *queued* and publishes in the background.",
+        "height": 420,
+        "width": 700,
+        "color": 4
+      },
+      "id": "785f3103-ffc1-4f45-bb95-912fa899812a",
+      "name": "Section 4 Send Post",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [2160, 800]
+    },
+    {
+      "parameters": {
+        "content": "## ⑤ Monitor status\nChecks the status every 30 seconds (max. 20 checks = 10 minutes) until the post is Published, Partial or Failed.",
+        "height": 420,
+        "width": 940,
+        "color": 7
+      },
+      "id": "5a4c8925-7444-456d-9801-b6044bfeb922",
+      "name": "Section 5 Monitor Status",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [2880, 800]
+    },
+    {
+      "parameters": {
+        "content": "## ⑥ Write result\nMarks the record **Published**, or **Failed** (with the reason in the Error column), then moves on to the next record.",
+        "height": 420,
+        "width": 360,
+        "color": 2
+      },
+      "id": "b209a873-dbde-4304-8cdf-1cf299ed1135",
+      "name": "Section 6 Write Result",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [3840, 800]
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Every Hour": {
+      "main": [[{ "node": "Get Creasion Accounts", "type": "main", "index": 0 }]]
+    },
+    "Get Creasion Accounts": {
+      "main": [[{ "node": "Find Ready Content", "type": "main", "index": 0 }]]
+    },
+    "Find Ready Content": {
+      "main": [[{ "node": "Loop Over Records", "type": "main", "index": 0 }]]
+    },
+    "Loop Over Records": {
+      "main": [[], [{ "node": "Resolve Accounts", "type": "main", "index": 0 }]]
+    },
+    "Resolve Accounts": {
+      "main": [[{ "node": "Input Valid?", "type": "main", "index": 0 }]]
+    },
+    "Input Valid?": {
+      "main": [
+        [{ "node": "Has Media?", "type": "main", "index": 0 }],
+        [{ "node": "Mark Failed", "type": "main", "index": 0 }]
+      ]
+    },
+    "Has Media?": {
+      "main": [
+        [{ "node": "Split Media", "type": "main", "index": 0 }],
+        [{ "node": "Collect Media IDs", "type": "main", "index": 0 }]
+      ]
+    },
+    "Split Media": {
+      "main": [[{ "node": "Register Media", "type": "main", "index": 0 }]]
+    },
+    "Register Media": {
+      "main": [[{ "node": "Collect Media IDs", "type": "main", "index": 0 }]]
+    },
+    "Collect Media IDs": {
+      "main": [[{ "node": "Media OK?", "type": "main", "index": 0 }]]
+    },
+    "Media OK?": {
+      "main": [
+        [{ "node": "Create Post", "type": "main", "index": 0 }],
+        [{ "node": "Mark Failed", "type": "main", "index": 0 }]
+      ]
+    },
+    "Create Post": {
+      "main": [[{ "node": "Parse Create Response", "type": "main", "index": 0 }]]
+    },
+    "Parse Create Response": {
+      "main": [[{ "node": "Post Accepted?", "type": "main", "index": 0 }]]
+    },
+    "Post Accepted?": {
+      "main": [
+        [{ "node": "Wait Before Check", "type": "main", "index": 0 }],
+        [{ "node": "Mark Failed", "type": "main", "index": 0 }]
+      ]
+    },
+    "Wait Before Check": {
+      "main": [[{ "node": "Get Post Status", "type": "main", "index": 0 }]]
+    },
+    "Get Post Status": {
+      "main": [[{ "node": "Evaluate Status", "type": "main", "index": 0 }]]
+    },
+    "Evaluate Status": {
+      "main": [[{ "node": "Route Outcome", "type": "main", "index": 0 }]]
+    },
+    "Route Outcome": {
+      "main": [
+        [{ "node": "Wait Before Check", "type": "main", "index": 0 }],
+        [{ "node": "Mark Published", "type": "main", "index": 0 }],
+        [{ "node": "Mark Failed", "type": "main", "index": 0 }]
+      ]
+    },
+    "Mark Published": {
+      "main": [[{ "node": "Loop Over Records", "type": "main", "index": 0 }]]
+    },
+    "Mark Failed": {
+      "main": [[{ "node": "Loop Over Records", "type": "main", "index": 0 }]]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "tags": []
+}
